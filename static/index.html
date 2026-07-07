@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARBITER — mission control</title>
+<style>
+  :root{
+    --page:#0d0d0d; --surface:#1a1a19; --surface-2:#222220;
+    --ink:#ffffff; --ink-2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --baseline:#383835; --ring:rgba(255,255,255,.10);
+    --s1:#3987e5; --s2:#199e70; --s3:#c98500; --s5:#9085e9; --s6:#e66767;
+    --good:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b;
+    font-size:15px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--page);color:var(--ink);
+       font:400 1rem/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:18px}
+  a{color:var(--s1);text-decoration:none} a:hover{text-decoration:underline}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  h1{font-size:1.25rem;letter-spacing:.24em;font-weight:600}
+  h1 span{color:var(--s1)}
+  .sub{color:var(--muted);font-size:.85rem}
+  .pip{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--good);
+       margin-right:6px;vertical-align:baseline}
+  .pip.busy{background:var(--warn);animation:blink 1s infinite}
+  .pip.stale{background:var(--crit)}
+  @keyframes blink{50%{opacity:.35}}
+  .right{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:.85rem;color:var(--ink-2)}
+  button{background:var(--surface-2);color:var(--ink);border:1px solid var(--ring);
+         border-radius:6px;padding:6px 14px;font:inherit;font-size:.85rem;cursor:pointer}
+  button:hover{border-color:var(--s1)}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+  .tile{background:var(--surface);border:1px solid var(--ring);border-radius:10px;padding:12px 14px}
+  .tile .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.08em}
+  .tile .v{font-size:1.7rem;font-weight:600;margin-top:2px}
+  .tile .d{color:var(--ink-2);font-size:.78rem}
+  .grid{display:grid;grid-template-columns:2fr 1fr;gap:12px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;padding:14px}
+  .card h2{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+  .filters{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .chip{border:1px solid var(--ring);border-radius:999px;padding:2px 11px;font-size:.78rem;
+        color:var(--ink-2);cursor:pointer;background:transparent}
+  .chip.on{border-color:var(--s1);color:var(--ink);background:rgba(57,135,229,.12)}
+  table{width:100%;border-collapse:collapse;font-size:.85rem}
+  th{color:var(--muted);font-weight:500;text-align:left;font-size:.72rem;text-transform:uppercase;
+     letter-spacing:.06em;padding:4px 8px;border-bottom:1px solid var(--baseline)}
+  td{padding:7px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tr.f{cursor:pointer} tr.f:hover td{background:var(--surface-2)}
+  .tt{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;color:var(--ink-2);
+      border:1px solid var(--ring);border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .edge{font-weight:600}
+  .conf{font-size:.72rem;color:var(--muted)}
+  .legs{display:none} tr.open + tr .legs{display:block}
+  .legs .leg{display:flex;gap:10px;font-size:.8rem;color:var(--ink-2);padding:3px 0;flex-wrap:wrap}
+  .legs .leg b{color:var(--ink);font-weight:500}
+  #spark{width:100%;height:88px;display:block}
+  .sparkwrap{position:relative}
+  #tip{position:absolute;pointer-events:none;background:var(--surface-2);border:1px solid var(--ring);
+       border-radius:6px;padding:5px 9px;font-size:.75rem;color:var(--ink-2);display:none;white-space:nowrap;z-index:5}
+  #log{font:.78rem/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--ink-2);
+       max-height:340px;overflow-y:auto}
+  #log .err{color:var(--serious)}
+  #log time{color:var(--muted);margin-right:8px}
+  .empty{color:var(--muted);padding:18px;text-align:center;font-size:.85rem}
+  footer{margin-top:14px;color:var(--muted);font-size:.75rem}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>◈</span> ARBITER</h1>
+  <div class="sub">prediction-market mispricing scanner — polymarket × kalshi</div>
+  <div class="right">
+    <span id="status"><span class="pip stale"></span>connecting…</span>
+    <button id="scanBtn">scan now</button>
+  </div>
+</header>
+
+<div class="tiles" id="tiles"></div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Live findings</h2>
+    <div class="filters" id="filters"></div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Type</th><th>Finding</th><th class="num">Edge</th>
+        <th>Conf</th><th class="num">Hits</th><th class="num">Age</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="empty" id="noRows" style="display:none">No live findings — scanner is watching.</div>
+  </div>
+  <div>
+    <div class="card" style="margin-bottom:12px">
+      <h2>Findings per scan</h2>
+      <div class="sparkwrap"><svg id="spark" preserveAspectRatio="none"></svg><div id="tip"></div></div>
+    </div>
+    <div class="card">
+      <h2>Feed</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+<footer>Edges shown are net of conservative fee haircuts. Research tool — verify contract terms before trading. Auto-refreshes every 5s.</footer>
+
+<script>
+const TYPES = {
+  cross_venue:{label:"cross-venue arb", color:"var(--s1)"},
+  divergence: {label:"divergence",      color:"var(--s3)"},
+  dutch_book: {label:"dutch book",      color:"var(--s5)"},
+  wide_book:  {label:"wide book",       color:"var(--s2)"},
+};
+let state=null, filter=new Set(Object.keys(TYPES)), openId=null;
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ago=s=>{s=Math.max(0,s); if(s<90)return Math.round(s)+"s"; if(s<5400)return Math.round(s/60)+"m";
+              if(s<172800)return (s/3600).toFixed(1)+"h"; return Math.round(s/86400)+"d";};
+const cents=e=>(e*100).toFixed(1)+"c";
+
+function renderTiles(){
+  const f=state.findings.filter(x=>filter.has(x.type));
+  const last=state.scans[state.scans.length-1]||{};
+  const best=f.length?f[0]:null;
+  const arbs=state.findings.filter(x=>x.type==="cross_venue"||x.type==="dutch_book");
+  $("tiles").innerHTML=[
+    ["live findings", state.findings.length, arbs.length+" executable-class"],
+    ["best edge", best?cents(best.edge):"—", best?TYPES[best.type].label:""],
+    ["markets scanned", (last.pm_markets||0)+(last.ks_markets||0),
+      (last.pm_markets||0)+" PM · "+(last.ks_markets||0)+" KS"],
+    ["matched pairs", last.pairs_matched??"—","cross-venue"],
+    ["last scan", last.ts?ago(state.now-last.ts)+" ago":"—",(last.duration||0)+"s runtime"],
+  ].map(([k,v,d])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+}
+
+function renderFilters(){
+  $("filters").innerHTML=Object.entries(TYPES).map(([t,c])=>{
+    const n=state.findings.filter(x=>x.type===t).length;
+    return `<button class="chip ${filter.has(t)?"on":""}" data-t="${t}">
+      <span class="dot" style="background:${c.color};margin-right:5px"></span>${c.label} (${n})</button>`;
+  }).join("");
+  $("filters").querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{
+    const t=ch.dataset.t; filter.has(t)?filter.delete(t):filter.add(t); render();
+  });
+}
+
+function renderRows(){
+  const rows=state.findings.filter(x=>filter.has(x.type));
+  $("noRows").style.display=rows.length?"none":"block";
+  $("rows").innerHTML=rows.map(f=>{
+    const t=TYPES[f.type]||{label:f.type,color:"var(--muted)"};
+    const legs=f.legs.map(l=>`<div class="leg"><b>${esc(l.venue)}</b> ${esc(l.side)} @ ${l.price}
+        <span>liq $${Number(l.liquidity).toLocaleString()}</span>
+        <a href="${esc(l.url)}" target="_blank" rel="noopener">open ↗</a>
+        <span style="color:var(--muted)">${esc(l.title)}</span></div>`).join("");
+    return `<tr class="f ${openId===f.id?"open":""}" data-id="${f.id}">
+      <td><span class="tt"><span class="dot" style="background:${t.color}"></span>${t.label}</span></td>
+      <td>${esc(f.title)}</td>
+      <td class="num edge">${cents(f.edge)}</td>
+      <td><span class="conf">${f.confidence}</span></td>
+      <td class="num">${f.hits}</td>
+      <td class="num">${ago(state.now-f.first_seen)}</td></tr>
+      <tr><td colspan="6" style="padding:0 8px"><div class="legs">
+        <div style="padding:6px 0;color:var(--ink-2);font-size:.82rem">${esc(f.detail)}</div>${legs}</div></td></tr>`;
+  }).join("");
+  $("rows").querySelectorAll("tr.f").forEach(tr=>tr.onclick=()=>{
+    openId=openId===tr.dataset.id?null:tr.dataset.id; renderRows();
+  });
+}
+
+function renderSpark(){
+  const svg=$("spark"), W=svg.clientWidth||300, H=88, P=6;
+  const data=state.scans.slice(-60);
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  if(data.length<2){svg.innerHTML="";return;}
+  const max=Math.max(1,...data.map(d=>d.findings));
+  const x=i=>P+i*(W-2*P)/(data.length-1), y=v=>H-P-(v/max)*(H-2*P);
+  const pts=data.map((d,i)=>`${x(i)},${y(d.findings)}`).join(" ");
+  svg.innerHTML=`
+    <line x1="${P}" y1="${H-P}" x2="${W-P}" y2="${H-P}" stroke="var(--baseline)" stroke-width="1"/>
+    <polyline points="${pts}" fill="none" stroke="var(--s1)" stroke-width="2"
+      stroke-linejoin="round" stroke-linecap="round"/>
+    <circle id="hoverDot" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2" style="display:none"/>
+    <rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="sparkHit"/>
+    <text x="${W-P}" y="${y(data[data.length-1].findings)-6}" text-anchor="end"
+      fill="var(--ink-2)" font-size="11">${data[data.length-1].findings}</text>`;
+  const tip=$("tip"), dot=svg.querySelector("#hoverDot");
+  svg.querySelector("#sparkHit").onmousemove=e=>{
+    const r=svg.getBoundingClientRect();
+    const i=Math.max(0,Math.min(data.length-1,Math.round((e.clientX-r.left-P)/((W-2*P)/(data.length-1)))));
+    const d=data[i];
+    dot.style.display="block"; dot.setAttribute("cx",x(i)); dot.setAttribute("cy",y(d.findings));
+    tip.style.display="block";
+    tip.style.left=Math.min(x(i)+10, r.width-150)+"px"; tip.style.top=(y(d.findings)-34)+"px";
+    tip.textContent=`${new Date(d.ts*1000).toLocaleTimeString()} — ${d.findings} findings, `
+      +`${d.pm_markets+d.ks_markets} mkts`;
+  };
+  svg.querySelector("#sparkHit").onmouseleave=()=>{tip.style.display="none";dot.style.display="none";};
+}
+
+function renderLog(){
+  $("log").innerHTML=state.log.slice().reverse().map(l=>
+    `<div class="${l.msg.startsWith("ERROR")?"err":""}"><time>${new Date(l.ts*1000).toLocaleTimeString()}</time>${esc(l.msg)}</div>`
+  ).join("");
+}
+
+function renderStatus(){
+  const last=state.scans[state.scans.length-1];
+  const fresh=last&&(state.now-last.ts)<state.interval*2.5;
+  const cls=state.scanning?"busy":(fresh?"":"stale");
+  const txt=state.scanning?"scanning…":(last?`idle — next in ~${Math.max(0,Math.round(state.interval-(state.now-last.ts)))}s`:"waiting for first scan");
+  $("status").innerHTML=`<span class="pip ${cls}"></span>${txt}`;
+}
+
+function render(){ if(!state)return;
+  renderTiles(); renderFilters(); renderRows(); renderSpark(); renderLog(); renderStatus(); }
+
+async function refresh(){
+  try{
+    state=await (await fetch("/api/state")).json();
+    render();
+  }catch(e){ $("status").innerHTML='<span class="pip stale"></span>backend unreachable'; }
+}
+$("scanBtn").onclick=async()=>{ await fetch("/api/scan",{method:"POST"}); refresh(); };
+addEventListener("resize",()=>renderSpark());
+refresh(); setInterval(refresh,5000);
+</script>
+</body>
+</html>
